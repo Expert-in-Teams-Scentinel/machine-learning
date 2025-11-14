@@ -1,4 +1,4 @@
-name: Train sensor model
+name: Train sensor models
 
 on:
   workflow_dispatch: {}
@@ -21,20 +21,28 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install deps
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install scikit-learn joblib
 
-      - name: Train model
+      - name: Train models
         env:
           READINGS_PATH: readings.json
-          MODEL_PATH: model.pkl
+          MODEL_DIR: models      # <- this matches your train_model.py
         run: |
-          python train-model.py
+          mkdir -p models
+          python train_model.py
+          echo "Contents of models/:"
+          ls -lh models
 
-      - name: Upload model artifact
+      - name: Upload model artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: trained-model
-          path: model.pkl
+          name: trained-models
+          path: models
+          # This will include:
+          #   models/random_forest.pkl
+          #   models/gradient_boosting.pkl
+          #   models/logistic_regression.pkl
+          #   models/models_bundle.pkl

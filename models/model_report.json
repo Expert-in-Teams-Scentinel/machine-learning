@@ -1,0 +1,36 @@
+{
+  "label_counts": {
+    "no_action": 59,
+    "poop": 2,
+    "pee_plus_poop": 2,
+    "pee": 2,
+    "pee_fart": 2
+  },
+  "model_order": [
+    "random_forest",
+    "gradient_boosting",
+    "logistic_regression"
+  ],
+  "metrics": {
+    "random_forest": {
+      "accuracy": 0.8571428571428571,
+      "macro_f1": 0.3076923076923077,
+      "score": 0.5824175824175823
+    },
+    "gradient_boosting": {
+      "accuracy": 0.7857142857142857,
+      "macro_f1": 0.22,
+      "score": 0.5028571428571429
+    },
+    "logistic_regression": {
+      "accuracy": 0.35714285714285715,
+      "macro_f1": 0.11111111111111112,
+      "score": 0.23412698412698413
+    }
+  },
+  "weights": {
+    "random_forest": 0.44142551754134307,
+    "gradient_boosting": 0.3811251260885257,
+    "logistic_regression": 0.17744935637013112
+  }
+}
