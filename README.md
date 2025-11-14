@@ -1,16 +1,10 @@
-# writes: random_forest.pkl, gradient_boosting.pkl, logistic_regression.pkl, models_bundle.pkl to /models
-python train_model.py
 
-# train models
+python train_model.py
 MODEL_DIR=models python train_model.py
 
-# predict on the same structure as readings.json (or a subset)
 python predict.py models/models_bundle.pkl new_readings.json
 
 
-Here’s a technical “zoom-out” of everything built so far: what it is, what it does, how it works under the hood, and why this is a genuinely solid design for our use-case.
-
-I’ll focus on three main pieces:
 
 1. **The training pipeline (`train_model.py`)**
 2. **The inference/ensemble layer (`predict_all.py`)**
