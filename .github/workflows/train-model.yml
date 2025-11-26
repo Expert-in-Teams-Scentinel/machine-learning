@@ -1,0 +1,48 @@
+name: Train sensor models
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - "readings.json"
+      - "train_model.py"
+      - ".github/workflows/train-model.yml"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install scikit-learn joblib
+
+      - name: Train models
+        env:
+          READINGS_PATH: readings.json
+          MODEL_DIR: models      # <- this matches your train_model.py
+        run: |
+          mkdir -p models
+          python train_model.py
+          echo "Contents of models/:"
+          ls -lh models
+
+      - name: Upload model artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-models
+          path: models
+          # This will include:
+          #   models/random_forest.pkl
+          #   models/gradient_boosting.pkl
+          #   models/logistic_regression.pkl
+          #   models/models_bundle.pkl
