@@ -1,4 +1,4 @@
-name: Train sensor models
+name: Train models
 
 on:
   workflow_dispatch: {}
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repo
+      - name: Checkout machine-learning repo
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -29,20 +29,50 @@ jobs:
       - name: Train models
         env:
           READINGS_PATH: readings.json
-          MODEL_DIR: models      # <- this matches your train_model.py
+          MODEL_DIR: models
         run: |
           mkdir -p models
           python train_model.py
           echo "Contents of models/:"
           ls -lh models
 
-      - name: Upload model artifacts
+      # keep artifact in this repo for debugging / manual download
+      - name: Upload model artifacts (this repo)
         uses: actions/upload-artifact@v4
         with:
           name: trained-models
           path: models
-          # This will include:
-          #   models/random_forest.pkl
-          #   models/gradient_boosting.pkl
-          #   models/logistic_regression.pkl
-          #   models/models_bundle.pkl
+
+      # =============================
+      # Push models into api repo
+      # =============================
+      - name: Checkout api repo
+        uses: actions/checkout@v4
+        with:
+          repository: Expert-in-Teams-Scentinel/api   # <-- your org/repo
+          token: ${{ secrets.API_REPO_PAT }}
+          path: api-repo
+          # ref: main  # uncomment if you need to force a specific branch
+
+      - name: Copy models into api/src/machine-learning/models
+        run: |
+          mkdir -p api-repo/src/machine-learning/models
+          rm -rf api-repo/src/machine-learning/models/*
+          cp -r models/. api-repo/src/machine-learning/models/
+          echo "Contents of api-repo/src/machine-learning/models:"
+          ls -lh api-repo/src/machine-learning/models
+
+      - name: Commit and push models to api repo
+        working-directory: api-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add src/machine-learning/models
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit in api repo."
+          else
+            git commit -m "chore: update ML models from machine-learning CI [skip ci]"
+            git push
+          fi

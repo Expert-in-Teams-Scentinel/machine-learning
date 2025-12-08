@@ -63,7 +63,7 @@ def predict_all_for_metrics(
 
     # weighted voting
     vote_scores: Dict[Any, float] = {}
-    for name in order:
+    for name in order: 
         label = preds[name]
         w = weights.get(name, 0.0)
         vote_scores[label] = vote_scores.get(label, 0.0) + w
