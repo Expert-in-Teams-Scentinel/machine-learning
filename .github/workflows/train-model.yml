@@ -54,13 +54,13 @@ jobs:
           path: api-repo
           # ref: main  # uncomment if you need to force a specific branch
 
-      - name: Copy models into api/src/machine-learning/models
+      - name: Copy models into api/src/services/ml/models
         run: |
-          mkdir -p api-repo/src/machine-learning/models
-          rm -rf api-repo/src/machine-learning/models/*
-          cp -r models/. api-repo/src/machine-learning/models/
-          echo "Contents of api-repo/src/machine-learning/models:"
-          ls -lh api-repo/src/machine-learning/models
+          mkdir -p api-repo/src/services/ml/models
+          rm -rf api-repo/src/services/ml/models/*
+          cp -r models/. api-repo/src/services/ml/models/
+          echo "Contents of api-repo/src/services/ml/models:"
+          ls -lh api-repo/src/services/ml/models
 
       - name: Commit and push models to api repo
         working-directory: api-repo
@@ -68,7 +68,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add src/machine-learning/models
+          git add src/services/ml/models
 
           if git diff --cached --quiet; then
             echo "No changes to commit in api repo."
