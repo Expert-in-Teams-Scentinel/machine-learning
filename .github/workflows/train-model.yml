@@ -30,6 +30,7 @@ jobs:
         env:
           READINGS_PATH: readings.json
           MODEL_DIR: models
+          NO_ACTION_RATIO: 50
         run: |
           mkdir -p models
           python train_model.py

@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import random
 from pathlib import Path
 from collections import Counter
 
@@ -9,84 +10,167 @@ import joblib
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import (
-    classification_report,
-    f1_score,
-    accuracy_score,
-)
-from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import classification_report, f1_score, accuracy_score
+
 from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 
-def load_data(json_path: str):
-    json_path = Path(json_path)
-    if not json_path.exists():
-        raise FileNotFoundError(f"Could not find {json_path}")
+def load_data(json_path, *, require_training_flag=False):
+    """
+    Loads readings.json (top-level list[dict]) where:
+      - row["metrics"] is a dict of features
+      - row["metrics"]["action"] is the label
+      - row["metrics"]["training"] optionally indicates training rows
 
-    with json_path.open("r", encoding="utf-8") as f:
+    Returns:
+      X_raw: list[dict] numeric feature dicts (action/training removed)
+      y:     list[str] labels
+    """
+    path = Path(json_path)
+    if not path.exists():
+        print(f"ERROR: {json_path} not found.", file=sys.stderr)
+        return [], []
+
+    with path.open("r", encoding="utf-8") as f:
         data = json.load(f)
 
-    X, y = [], []
+    if not isinstance(data, list):
+        print(f"ERROR: Expected top-level list in {json_path}, got {type(data)}", file=sys.stderr)
+        return [], []
+
+    X_raw, y = [], []
+    skipped = 0
+
     for row in data:
-        metrics = row.get("metrics", {}) or {}
-        label = metrics.pop("action", None)
-        if label is None:
+        if not isinstance(row, dict):
+            skipped += 1
             continue
-        X.append(metrics)
-        y.append(label)
-    return X, y
+
+        metrics = row.get("metrics")
+        if not isinstance(metrics, dict):
+            skipped += 1
+            continue
+
+        if require_training_flag and metrics.get("training") is not True:
+            skipped += 1
+            continue
+
+        label = metrics.get("action")
+        if label is None:
+            skipped += 1
+            continue
+
+        feats = dict(metrics)
+        feats.pop("action", None)
+        feats.pop("training", None)
+
+        X_raw.append(feats)
+        y.append(str(label))
+
+    if not X_raw:
+        example_keys = sorted(list(data[0].keys())) if data and isinstance(data[0], dict) else None
+        metrics_keys = (
+            sorted(list(data[0].get("metrics", {}).keys()))
+            if example_keys and isinstance(data[0].get("metrics"), dict)
+            else None
+        )
+        print("DEBUG: Parsed 0 rows.", file=sys.stderr)
+        print(f"DEBUG: Example row keys: {example_keys}", file=sys.stderr)
+        print(f"DEBUG: Example metrics keys: {metrics_keys}", file=sys.stderr)
+        print("DEBUG: Expected row['metrics']['action'] to exist.", file=sys.stderr)
+    else:
+        print(f"Loaded {len(X_raw)} rows (skipped {skipped})")
+
+    return X_raw, y
 
 
-def align_features(list_of_dicts):
-    feature_names = sorted({k for d in list_of_dicts for k in d.keys()})
-    matrix = []
-    for d in list_of_dicts:
-        matrix.append([d.get(k, 0) for k in feature_names])
-    return matrix, feature_names
+def align_features(X_raw):
+    keys = set()
+    for d in X_raw:
+        keys.update(d.keys())
+    feature_names = sorted(keys)
+
+    X = []
+    for d in X_raw:
+        row = []
+        for k in feature_names:
+            v = d.get(k, 0.0)
+            try:
+                row.append(float(v))
+            except Exception:
+                row.append(0.0)
+        X.append(row)
+
+    return X, feature_names
 
 
-def can_stratify(labels):
-    counts = Counter(labels)
-    return all(c >= 2 for c in counts.values())
+def can_stratify(y):
+    c = Counter(y)
+    return all(v >= 2 for v in c.values())
 
 
-def train_and_eval(name, model, X_train, y_train, X_test, y_test):
-    print(f"\n=== Training {name} ===")
+def train_and_eval(name, model, X_train, y_train, X_test, y_test, *, no_action_label="no_action"):
+    """
+    Fit model, evaluate, return metrics dict.
+    Also prints an "event-only" evaluation slice (y != no_action_label).
+    """
     model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
+    preds = model.predict(X_test)
 
-    acc = accuracy_score(y_test, y_pred)
-    macro_f1 = f1_score(y_test, y_pred, average="macro", zero_division=0)
+    acc = accuracy_score(y_test, preds)
+    macro = f1_score(y_test, preds, average="macro", zero_division=0)
+    score = 0.4 * acc + 0.6 * macro
 
-    print(f"--- {name} classification report ---")
-    print(classification_report(y_test, y_pred, zero_division=0))
-    print(f"{name} accuracy:   {acc:.4f}")
-    print(f"{name} macro F1:    {macro_f1:.4f}")
+    print(f"\n=== {name} ===")
+    print(f"accuracy={acc:.6f}  macro_f1={macro:.6f}  score={score:.6f}")
+    print(classification_report(y_test, preds, zero_division=0))
 
-    # combined score for weighting
-    score = 0.5 * acc + 0.5 * macro_f1
+    # --- Event-only slice (so you can see whether events are ever detected) ---
+    idx_event = [i for i, lbl in enumerate(y_test) if lbl != no_action_label]
+    if idx_event:
+        y_test_ev = [y_test[i] for i in idx_event]
+        preds_ev = [preds[i] for i in idx_event]
+        print(f"\n--- {name}: EVENT-ONLY EVAL (excluding '{no_action_label}') ---")
+        print(f"Event-only samples: {len(idx_event)} | True dist: {Counter(y_test_ev)} | Pred dist: {Counter(preds_ev)}")
+        print(classification_report(y_test_ev, preds_ev, zero_division=0))
+    else:
+        print(f"\n--- {name}: EVENT-ONLY EVAL ---")
+        print("No event samples in y_test (nothing to evaluate).")
 
-    return model, {
-        "accuracy": acc,
-        "macro_f1": macro_f1,
-        "score": score,
-    }
+    return {"accuracy": acc, "macro_f1": macro, "score": score}
 
 
 def compute_weights(metrics_dict, model_names):
-    """
-    Turn per-model scores into normalized weights for biased voting.
-    weight_i = score_i / sum(scores)
-    If scores are missing or zero, fall back to tiny positive values.
-    """
-    scores = {name: metrics_dict[name]["score"] for name in model_names}
-
     min_pos = 1e-6
-    raw = {name: max(score if score is not None else 0.0, min_pos)
-           for name, score in scores.items()}
+    raw = {name: max(float(metrics_dict[name]["score"]), min_pos) for name in model_names}
     total = sum(raw.values())
-    weights = {name: raw[name] / total for name in model_names}
-    return weights
+    return {name: raw[name] / total for name in model_names}
+
+
+def _subset_X_y(X, y, indices):
+    try:
+        return X[indices], [y[i] for i in indices]
+    except Exception:
+        return [X[i] for i in indices], [y[i] for i in indices]
+
+
+def downsample_no_action(X, y, ratio, no_action_label="no_action", seed=42):
+    idx_no = [i for i, lbl in enumerate(y) if lbl == no_action_label]
+    idx_ev = [i for i, lbl in enumerate(y) if lbl != no_action_label]
+
+    n_events = len(idx_ev)
+    if n_events == 0:
+        return X, y
+
+    target_no = min(len(idx_no), int(ratio) * n_events)
+
+    rng = random.Random(seed)
+    keep_no = rng.sample(idx_no, target_no) if target_no < len(idx_no) else idx_no[:]
+    keep = idx_ev + keep_no
+    rng.shuffle(keep)
+
+    return _subset_X_y(X, y, keep)
 
 
 def main():
@@ -94,22 +178,27 @@ def main():
     out_dir = Path(os.environ.get("MODEL_DIR", "."))
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # ---------- load data ----------
-    X_raw, y = load_data(json_path)
+    no_action_ratio = int(os.environ.get("NO_ACTION_RATIO", "0"))  # 0 disables downsampling
+    no_action_label = os.environ.get("NO_ACTION_LABEL", "no_action")
+    resample_seed = int(os.environ.get("RESAMPLE_SEED", "42"))
 
+    require_training_flag = os.environ.get("REQUIRE_TRAINING_FLAG", "0").strip().lower() in ("1", "true", "yes")
+
+    # ---------- load data ----------
+    X_raw, y = load_data(json_path, require_training_flag=require_training_flag)
     if not X_raw:
         print("No training data found (no metrics/action). Exiting.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"Loaded {len(X_raw)} samples from {json_path}")
-    label_counts = Counter(y)
-    print("Label distribution:", label_counts)
+    label_counts_original = Counter(y)
 
-    print("\nExample data (first 2 samples):")
-    for i, (metrics, label) in enumerate(zip(X_raw, y)):
-        print(f"Sample {i+1} → action='{label}' | metrics={json.dumps(metrics, indent=2)}")
-        if i == 1:
-            break
+    print(f"Loaded {len(X_raw)} samples from {json_path}")
+    print("Label distribution (loaded):", label_counts_original)
+    print(f"REQUIRE_TRAINING_FLAG={int(require_training_flag)}")
+
+    print("\nExample parsed data (first 2 samples):")
+    for i in range(min(2, len(X_raw))):
+        print(f"Sample {i+1} → action='{y[i]}' | features_keys={list(X_raw[i].keys())[:10]} ...")
     print("---------------------------------------------")
 
     X, feature_names = align_features(X_raw)
@@ -128,131 +217,136 @@ def main():
         )
         can_evaluate = True
     else:
-        print("Not enough samples to create a reasonable test set. "
-              "Will train on full data and use equal weights.")
+        print(
+            "Not enough samples to create a reasonable test set. "
+            "Will train on full data and use equal weights."
+        )
         X_train, y_train = X, y
         X_test, y_test = None, None
         can_evaluate = False
 
-    # ---------- define models ----------
+    # ---------- optional downsampling of majority class (TRAIN ONLY) ----------
+    label_counts_train_split_before = Counter(y_train)
+    if no_action_ratio > 0:
+        X_train, y_train = downsample_no_action(
+            X_train,
+            y_train,
+            ratio=no_action_ratio,
+            no_action_label=no_action_label,
+            seed=resample_seed,
+        )
+        print(f"Applied NO_ACTION_RATIO={no_action_ratio} on training split (label='{no_action_label}').")
+        print("Train label distribution before:", label_counts_train_split_before)
+        print("Train label distribution after :", Counter(y_train))
+
+    label_counts_train_split = Counter(y_train)
+
+    # ---------- define models (1) add class_weight for RF/LR ----------
     models_def = {
+        # (1) RandomForest: cost-sensitive via balanced_subsample
         "random_forest": RandomForestClassifier(
-            n_estimators=200,
+            n_estimators=400,
             random_state=42,
-            n_jobs=-1,
-            class_weight="balanced",
+            class_weight="balanced_subsample",
         ),
+        # GradientBoosting: no class_weight parameter in this sklearn model
         "gradient_boosting": GradientBoostingClassifier(
             random_state=42,
         ),
+        # (1) LogisticRegression: scale + class_weight balanced
         "logistic_regression": make_pipeline(
-            StandardScaler(with_mean=True, with_std=True),
+            StandardScaler(),
             LogisticRegression(
-                max_iter=2000,
-                multi_class="multinomial",
+                max_iter=10000,
                 class_weight="balanced",
-                solver="lbfgs",
-                random_state=42,
             ),
         ),
     }
-
-    trained_eval_models = {}
-    metrics = {}
     model_order = ["random_forest", "gradient_boosting", "logistic_regression"]
 
     # ---------- train & evaluate (for weights) ----------
+    metrics = {}
     if can_evaluate:
         for name in model_order:
-            model = models_def[name]
-            trained, m = train_and_eval(
+            metrics[name] = train_and_eval(
                 name=name,
-                model=model,
+                model=models_def[name],
                 X_train=X_train,
                 y_train=y_train,
                 X_test=X_test,
                 y_test=y_test,
+                no_action_label=no_action_label,
             )
-            trained_eval_models[name] = trained
-            metrics[name] = m
-
-        # compute bias weights from scores
         weights = compute_weights(metrics, model_order)
     else:
-        # no proper eval → equal weights
         print("\nSkipping evaluation, using equal weights for all models.")
-        metrics = {
-            name: {"accuracy": None, "macro_f1": None, "score": None}
-            for name in model_order
-        }
+        metrics = {name: {"accuracy": None, "macro_f1": None, "score": 1.0} for name in model_order}
         weights = {name: 1.0 / len(model_order) for name in model_order}
 
-    # ---------- print Markdown-style summary for CI logs ----------
-    print("\n=== Model Evaluation Summary (Markdown table) ===")
-    print("| Model | Accuracy | Macro F1 | Score | Weight |")
-    print("|-------|----------|----------|-------|--------|")
+    print("\nModel weights:", weights)
 
-    def fmt(x):
-        return "n/a" if x is None else f"{x:.4f}"
+    # ---------- retrain models for deployment ----------
+    print("\nRetraining all models on FINAL training set for deployment...")
 
-    for name in model_order:
-        m = metrics[name]
-        w = weights[name]
-        acc = m["accuracy"]
-        macro_f1 = m["macro_f1"]
-        score = m["score"]
-        print(
-            f"| {name} | {fmt(acc)} | {fmt(macro_f1)} | {fmt(score)} | {w:.3f} |"
+    X_final, y_final = X, y
+    label_counts_final_before = Counter(y_final)
+
+    if no_action_ratio > 0:
+        X_final, y_final = downsample_no_action(
+            X_final,
+            y_final,
+            ratio=no_action_ratio,
+            no_action_label=no_action_label,
+            seed=resample_seed,
         )
-    print("===============================================")
+        print(f"Applied NO_ACTION_RATIO={no_action_ratio} on final fit (label='{no_action_label}').")
+        print("Final label distribution before:", label_counts_final_before)
+        print("Final label distribution after :", Counter(y_final))
 
-    print("\nModel bias weights (used in ensemble):")
-    for name in model_order:
-        w = weights[name]
-        s = metrics[name]["score"]
-        print(f"  {name}: weight={w:.3f}, score={s}")
+    label_counts_final = Counter(y_final)
+    label_counts_to_save = dict(label_counts_final)
 
-    # ---------- final training on FULL dataset ----------
-    print("\nRetraining all models on FULL dataset for deployment...")
-    final_models = {}
     for name in model_order:
         model = models_def[name]
-        model.fit(X, y)
-        final_models[name] = model
+        model.fit(X_final, y_final)
 
-        # save individual model file
         path = out_dir / f"{name}.pkl"
         joblib.dump(
             {
                 "model": model,
                 "feature_names": feature_names,
-                "label_counts": dict(label_counts),
+                "label_counts": label_counts_to_save,  # FINAL fit distribution
+                "label_counts_original": dict(label_counts_original),
+                "label_counts_train_split": dict(label_counts_train_split),
+                "label_counts_final": dict(label_counts_final),
                 "metrics": metrics[name],
                 "weight": weights[name],
+                "no_action_ratio": no_action_ratio,
+                "no_action_label": no_action_label,
+                "resample_seed": resample_seed,
+                "require_training_flag": require_training_flag,
             },
             path,
         )
-        print(f"Saved {name} to {path}")
+        print(f"Saved {name} model to {path}")
 
-    # ---------- save bundled artifact ----------
-    bundle = {
-        "models": final_models,          # trained on full data
-        "feature_names": feature_names,
-        "label_counts": dict(label_counts),
-        "metrics": metrics,
-        "weights": weights,
-        "default_order": model_order,
-    }
-    bundle_path = out_dir / "models_bundle.pkl"
-    joblib.dump(bundle, bundle_path)
-    print(f"Saved bundled models (with weights) to {bundle_path}")
+    ensemble_path = out_dir / "ensemble_config.json"
+    with ensemble_path.open("w", encoding="utf-8") as f:
+        json.dump({"model_order": model_order, "weights": weights}, f, indent=2)
+    print(f"Saved ensemble config to {ensemble_path}")
 
-    # ---------- save JSON report for dashboards ----------
     report = {
-        "label_counts": dict(label_counts),
+        "label_counts": label_counts_to_save,
+        "label_counts_original": dict(label_counts_original),
+        "label_counts_train_split": dict(label_counts_train_split),
+        "label_counts_final": dict(label_counts_final),
         "model_order": model_order,
         "metrics": metrics,
         "weights": weights,
+        "no_action_ratio": no_action_ratio,
+        "no_action_label": no_action_label,
+        "resample_seed": resample_seed,
+        "require_training_flag": require_training_flag,
     }
     report_path = out_dir / "model_report.json"
     with report_path.open("w", encoding="utf-8") as f:

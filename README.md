@@ -1,10 +1,22 @@
 
 python train_model.py
-MODEL_DIR=models python train_model.py
+NO_ACTION_RATIO=50 MODEL_DIR=models python train_model.py
 
 python predict.py models/models_bundle.pkl new_readings.json
 
+NO_ACTION_RATIO controls the downsampling of no_action within the dataset, can be 50 100 200
 
+50:1?
+
+Large enough to preserve majority variability
+
+Small enough to force the model to learn event signals
+
+Very stable for tree models and logistic regression
+
+Common sweet spot for rare-event detection
+
+“Given extreme class imbalance, we introduced a controlled downsampling mechanism that caps the number of majority-class samples relative to minority events. This preserves real event data while preventing majority dominance during training.”
 
 1. **The training pipeline (`train_model.py`)**
 2. **The inference/ensemble layer (`predict_all.py`)**
