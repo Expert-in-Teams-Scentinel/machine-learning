@@ -34,7 +34,7 @@ jobs:
           MODEL_DIR: models
           PRE_ACTION_MIN: "2"
           POST_ACTION_MIN: "20"
-          NO_ACTION_RATIO: "50"
+          NO_ACTION_RATIO: "10"
         run: |
           mkdir -p models
           python train_model.py

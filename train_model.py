@@ -188,7 +188,6 @@ def make_models():
             LogisticRegression(
                 max_iter=2000,
                 class_weight="balanced",
-                multi_class="multinomial",
                 solver="lbfgs",
                 random_state=42,
             ),
