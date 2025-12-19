@@ -1,4 +1,4 @@
-name: Train models
+name: Train sensor models (two-stage) + PR to api repo
 
 on:
   workflow_dispatch: {}
@@ -6,14 +6,16 @@ on:
     paths:
       - "readings.json"
       - "train_model.py"
+      - "predict.py"
+      - "ml_service.py"
       - ".github/workflows/train-model.yml"
 
 jobs:
-  train:
+  train-and-publish:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout machine-learning repo
+      - name: Checkout ML repo
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -24,55 +26,119 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install scikit-learn joblib
+          pip install scikit-learn joblib numpy
 
       - name: Train models
         env:
           READINGS_PATH: readings.json
           MODEL_DIR: models
+          PRE_ACTION_MIN: "2"
+          POST_ACTION_MIN: "20"
+          NO_ACTION_RATIO: "50"
         run: |
           mkdir -p models
           python train_model.py
           echo "Contents of models/:"
-          ls -lh models
+          ls -lah models
 
-      # keep artifact in this repo for debugging / manual download
-      - name: Upload model artifacts (this repo)
+      - name: Upload model artifacts
         uses: actions/upload-artifact@v4
         with:
           name: trained-models
           path: models
+          if-no-files-found: error
 
-      # =============================
-      # Push models into api repo
-      # =============================
-      - name: Checkout api repo
-        uses: actions/checkout@v4
-        with:
-          repository: Expert-in-Teams-Scentinel/api   # <-- your org/repo
-          token: ${{ secrets.API_REPO_PAT }}
-          path: api-repo
-          # ref: main  # uncomment if you need to force a specific branch
-
-      - name: Copy models into api/src/services/ml/models
+      # -----------------------------
+      # Publish to api repo via PR
+      # -----------------------------
+      - name: Verify required files exist
         run: |
-          mkdir -p api-repo/src/services/ml/models
-          rm -rf api-repo/src/services/ml/models/*
-          cp -r models/. api-repo/src/services/ml/models/
-          echo "Contents of api-repo/src/services/ml/models:"
-          ls -lh api-repo/src/services/ml/models
+          test -f ml_service.py || (echo "Missing ml_service.py in repo root" && exit 1)
+          test -d models || (echo "Missing models/ directory" && exit 1)
 
-      - name: Commit and push models to api repo
-        working-directory: api-repo
+      - name: Clone api repo (target) and create branch
+        env:
+          API_REPO: Expert-in-Teams-Scentinel/api
+          API_DEFAULT_BRANCH: main
+          TOKEN: ${{ secrets.API_REPO_PAT }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -z "$TOKEN" ]; then
+            echo "Missing secret: API_REPO_PUSH_TOKEN"
+            exit 1
+          fi
 
-          git add src/services/ml/models
+          rm -rf api_repo
+          git clone https://x-access-token:${TOKEN}@github.com/${API_REPO}.git api_repo
+          cd api_repo
+          git checkout ${API_DEFAULT_BRANCH}
+
+          BRANCH_NAME="ml-model-update-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git checkout -b "${BRANCH_NAME}"
+
+          echo "BRANCH_NAME=${BRANCH_NAME}" >> $GITHUB_ENV
+          echo "API_REPO=${API_REPO}" >> $GITHUB_ENV
+          echo "API_DEFAULT_BRANCH=${API_DEFAULT_BRANCH}" >> $GITHUB_ENV
+
+      - name: Copy models folder + ml_service.py into api repo
+        run: |
+          # Destination paths inside api repo:
+          DEST_MODELS="api_repo/src/machine-learning/models"
+          DEST_SERVICE="api_repo/src/machine-learning/ml_service.py"
+
+          mkdir -p "${DEST_MODELS}"
+
+          # Replace the entire models folder contents
+          rm -rf "${DEST_MODELS:?}/"* || true
+          cp -R models/* "${DEST_MODELS}/"
+
+          # Copy ml_service.py
+          cp ml_service.py "${DEST_SERVICE}"
+
+          echo "API repo ML directory contents:"
+          ls -lah "${DEST_MODELS}"
+          echo "API repo ml_service.py:"
+          ls -lah "${DEST_SERVICE}"
+
+      - name: Commit changes in api repo
+        run: |
+          cd api_repo
+          git config user.name "scentinel-ml-bot"
+          git config user.email "scentinel-ml-bot@users.noreply.github.com"
+
+          git add src/machine-learning/models src/machine-learning/ml_service.py
 
           if git diff --cached --quiet; then
-            echo "No changes to commit in api repo."
-          else
-            git commit -m "chore: update ML models from machine-learning CI [skip ci]"
-            git push
+            echo "No changes detected (models identical). Skipping commit."
+            echo "SKIP_PR=true" >> $GITHUB_ENV
+            exit 0
           fi
+
+          git commit -m "Update ML models + wrapper (two-stage) [CI]"
+          echo "SKIP_PR=false" >> $GITHUB_ENV
+
+      - name: Push branch to api repo
+        if: env.SKIP_PR != 'true'
+        env:
+          TOKEN: ${{ secrets.API_REPO_PAT }}
+        run: |
+          cd api_repo
+          git push origin "${BRANCH_NAME}"
+
+      - name: Create Pull Request in api repo
+        if: env.SKIP_PR != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.API_REPO_PAT }}
+        run: |
+          cd api_repo
+
+          TITLE="Update ML models + ml_service (two-stage) [CI]"
+          BODY="Automated update from ML training pipeline.\n\n- Updated src/machine-learning/models/*\n- Updated src/machine-learning/ml_service.py\n\nRun: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          # Create PR; if it already exists for the branch, this will fail.
+          # We'll handle that gracefully by printing a message.
+          gh pr create \
+            --repo "${API_REPO}" \
+            --base "${API_DEFAULT_BRANCH}" \
+            --head "${BRANCH_NAME}" \
+            --title "${TITLE}" \
+            --body "${BODY}" || echo "PR may already exist for branch ${BRANCH_NAME}."
