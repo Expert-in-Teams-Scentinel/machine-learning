@@ -15,5 +15,5 @@ result = model.predict(metrics={"gm_no2": 272,
       "adc_gpio35": 0,
       "adc_gpio32": 2306,
       "adc_gpio33": 5,
-      "adc_gpio25": 0}, mode="auto")
+      "adc_gpio25": 0}, mode="stage1")
 print(result.prediction)

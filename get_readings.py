@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 BASE_URL = "https://api.scentinel.site"
 VER = "v2"
-API_KEY = "rxsxaiYBRLsq8ijxXdJgYr5fvQZkJtRd"
+API_KEY = ""
 
 # Set to None to fetch everything (no time filter)
 SINCE = None
