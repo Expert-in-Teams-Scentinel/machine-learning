@@ -1,36 +1,90 @@
 {
-  "label_counts": {
-    "no_action": 59,
-    "poop": 2,
-    "pee_plus_poop": 2,
-    "pee": 2,
-    "pee_fart": 2
+  "generated_at": "2025-12-19T00:11:33.486690Z",
+  "preprocessing": {
+    "temporal_label_expansion": {
+      "pre_minutes": 2,
+      "post_minutes": 20
+    },
+    "no_action_ratio": 50
   },
-  "model_order": [
-    "random_forest",
-    "gradient_boosting",
-    "logistic_regression"
-  ],
-  "metrics": {
-    "random_forest": {
-      "accuracy": 0.8571428571428571,
-      "macro_f1": 0.3076923076923077,
-      "score": 0.5824175824175823
+  "features": {
+    "count": 21,
+    "names": [
+      "adc_gpio",
+      "adc_gpio25",
+      "adc_gpio32",
+      "adc_gpio33",
+      "adc_gpio34",
+      "adc_gpio35",
+      "bme_gas_kohm",
+      "bme_hum_pct",
+      "bme_press_kpa",
+      "bme_temp_c",
+      "gm_co",
+      "gm_etoh",
+      "gm_no2",
+      "gm_voc",
+      "humidity",
+      "sgp30_co2eq_ppm",
+      "sgp30_tvoc_ppb",
+      "spg30_co2eq_ppm",
+      "spg30_tvoc_ppb",
+      "temperature",
+      "training"
+    ]
+  },
+  "stage_1_event_detection": {
+    "labels": {
+      "no_action": 134118,
+      "event": 6977
     },
-    "gradient_boosting": {
-      "accuracy": 0.7857142857142857,
-      "macro_f1": 0.22,
-      "score": 0.5028571428571429
-    },
-    "logistic_regression": {
-      "accuracy": 0.35714285714285715,
-      "macro_f1": 0.11111111111111112,
-      "score": 0.23412698412698413
+    "models": {
+      "random_forest": {
+        "accuracy": 0.9978383358729934,
+        "macro_f1": 0.9884721571084047,
+        "score": 0.9931552464906991,
+        "weight": 0.3981874436632668
+      },
+      "gradient_boosting": {
+        "accuracy": 0.9756901378503845,
+        "macro_f1": 0.8386113298912614,
+        "score": 0.9071507338708229,
+        "weight": 0.36370550627772597
+      },
+      "logistic_regression": {
+        "accuracy": 0.6867713242850562,
+        "macro_f1": 0.5009972493142011,
+        "score": 0.5938842867996286,
+        "weight": 0.23810705005900717
+      }
     }
   },
-  "weights": {
-    "random_forest": 0.44142551754134307,
-    "gradient_boosting": 0.3811251260885257,
-    "logistic_regression": 0.17744935637013112
+  "stage_2_event_classification": {
+    "labels": {
+      "pee_fart": 1143,
+      "pee": 3010,
+      "poop": 1069,
+      "pee_plus_poop": 1755
+    },
+    "models": {
+      "random_forest": {
+        "accuracy": 0.9964183381088825,
+        "macro_f1": 0.9952844181150721,
+        "score": 0.9958513781119773,
+        "weight": 0.35854683219558603
+      },
+      "gradient_boosting": {
+        "accuracy": 0.995702005730659,
+        "macro_f1": 0.9944724366725717,
+        "score": 0.9950872212016153,
+        "weight": 0.35827170475635894
+      },
+      "logistic_regression": {
+        "accuracy": 0.7886819484240688,
+        "macro_f1": 0.7843714153738185,
+        "score": 0.7865266818989436,
+        "weight": 0.283181463048055
+      }
+    }
   }
 }

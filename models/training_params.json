@@ -1,0 +1,5 @@
+{
+  "pre_action_minutes": 2,
+  "post_action_minutes": 20,
+  "no_action_ratio": 50
+}
